@@ -1,0 +1,6 @@
+{
+  "name": "Sonora Studio",
+  "description": "Text-to-speech voice synthesis and multi-speaker dialogue studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
