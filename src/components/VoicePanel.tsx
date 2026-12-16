@@ -4,7 +4,13 @@ import {
   LANGUAGE_OPTIONS,
   VOICE_PROFILES,
 } from "../constants/studioPresets";
-import { StudioMode, TtsModel, VoiceGender, VoiceId } from "../types";
+import {
+  AudioOutputFormat,
+  StudioMode,
+  TtsModel,
+  VoiceGender,
+  VoiceId,
+} from "../types";
 
 interface VoicePanelProps {
   mode: StudioMode;
@@ -14,6 +20,8 @@ interface VoicePanelProps {
   onChangeLanguage: (lang: string) => void;
   model: TtsModel;
   onChangeModel: (model: TtsModel) => void;
+  outputFormat: AudioOutputFormat;
+  onChangeOutputFormat: (format: AudioOutputFormat) => void;
   previewingVoice: VoiceId | null;
   playingPreviewVoice: VoiceId | null;
   onPreviewVoice: (voice: VoiceId) => void;
@@ -33,6 +41,8 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({
   onChangeLanguage,
   model,
   onChangeModel,
+  outputFormat,
+  onChangeOutputFormat,
   previewingVoice,
   playingPreviewVoice,
   onPreviewVoice,
@@ -306,6 +316,40 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({
             </p>
           </div>
         )}
+
+        <div className="pt-2 border-t border-[#EEF0F3]">
+          <span className="block text-xs font-medium text-[#374151] mb-1.5">
+            Default Export Format
+          </span>
+          <div
+            className="grid grid-cols-2 gap-1 p-1 bg-[#F4F5F7] rounded-lg"
+            role="group"
+            aria-label="Default export format"
+          >
+            <button
+              type="button"
+              onClick={() => onChangeOutputFormat("wav")}
+              className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9381E]/40 ${
+                outputFormat === "wav"
+                  ? "bg-white text-[#111418] shadow-xs"
+                  : "text-[#5A6270] hover:text-[#111418]"
+              }`}
+            >
+              WAV · Lossless
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeOutputFormat("mp3")}
+              className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9381E]/40 ${
+                outputFormat === "mp3"
+                  ? "bg-white text-[#111418] shadow-xs"
+                  : "text-[#5A6270] hover:text-[#111418]"
+              }`}
+            >
+              MP3 · 128 kbps
+            </button>
+          </div>
+        </div>
       </div>
 
       <div className="pt-1 space-y-2">

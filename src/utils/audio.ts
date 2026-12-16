@@ -1,3 +1,5 @@
+import { Mp3Encoder } from "@breezystack/lamejs";
+
 export function base64ToUint8Array(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -113,6 +115,71 @@ export function stitchPcmPartsToWavBlob(
   };
 }
 
+export async function encodePcmBytesToMp3Blob(
+  pcmBytes: Uint8Array,
+  sampleRate = 24000,
+  kbps = 128
+): Promise<Blob> {
+  const sampleCount = Math.floor(pcmBytes.byteLength / 2);
+  let samples: Int16Array;
+
+  if (pcmBytes.byteOffset % 2 === 0) {
+    samples = new Int16Array(pcmBytes.buffer, pcmBytes.byteOffset, sampleCount);
+  } else {
+    const aligned = new Uint8Array(sampleCount * 2);
+    aligned.set(pcmBytes.subarray(0, sampleCount * 2));
+    samples = new Int16Array(aligned.buffer);
+  }
+
+  const encoder = new Mp3Encoder(1, sampleRate, kbps);
+  const mp3Parts: BlobPart[] = [];
+  const blockSize = 1152 * 20; // ~0.96s per block at 24 kHz
+
+  for (let i = 0; i < samples.length; i += blockSize) {
+    const slice = samples.subarray(i, Math.min(samples.length, i + blockSize));
+    const encoded = encoder.encodeBuffer(slice);
+    if (encoded.length > 0) {
+      const copy = new Uint8Array(encoded.length);
+      copy.set(encoded);
+      mp3Parts.push(copy.buffer);
+    }
+    // Yield periodically on very long clips so UI remains responsive
+    if ((i / blockSize) % 12 === 11) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+
+  const tail = encoder.flush();
+  if (tail.length > 0) {
+    const copy = new Uint8Array(tail.length);
+    copy.set(tail);
+    mp3Parts.push(copy.buffer);
+  }
+
+  return new Blob(mp3Parts, { type: "audio/mpeg" });
+}
+
+export async function encodeWavBlobToMp3Blob(
+  wavBlob: Blob,
+  sampleRate = 24000,
+  kbps = 128
+): Promise<Blob> {
+  const buffer = await wavBlob.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const pcm = extractPcmFromWavOrL16(bytes, wavBlob.type || "audio/wav");
+  return encodePcmBytesToMp3Blob(pcm, sampleRate, kbps);
+}
+
+export async function encodeAudioUrlToMp3Blob(
+  audioUrl: string,
+  sampleRate = 24000,
+  kbps = 128
+): Promise<Blob> {
+  const res = await fetch(audioUrl);
+  const wavBlob = await res.blob();
+  return encodeWavBlobToMp3Blob(wavBlob, sampleRate, kbps);
+}
+
 export function analyzePcmParts(
   pcmParts: Uint8Array[],
   totalPcmBytes: number,
@@ -193,11 +260,15 @@ export function formatClockTime(timestamp: number): string {
   });
 }
 
-export function triggerWavDownload(url: string, filename: string): void {
+export function triggerAudioDownload(url: string, filename: string): void {
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+}
+
+export function triggerWavDownload(url: string, filename: string): void {
+  triggerAudioDownload(url, filename);
 }

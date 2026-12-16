@@ -74,6 +74,8 @@ export interface DialogueTurn {
   text: string;
 }
 
+export type AudioOutputFormat = "wav" | "mp3";
+
 export interface RecordedTake {
   id: string;
   createdAt: number;
@@ -84,9 +86,12 @@ export interface RecordedTake {
   language: string;
   model: TtsModel;
   styleSummary: string;
+  preferredFormat: AudioOutputFormat;
   audioUrl: string;
   mimeType: string;
   byteSize: number;
+  mp3Url?: string;
+  mp3ByteSize?: number;
   duration: number;
   peaks: number[];
   snapshot: {

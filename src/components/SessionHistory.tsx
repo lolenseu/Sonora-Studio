@@ -2,23 +2,25 @@ import React, { useMemo, useState } from "react";
 import {
   ArrowUpRight,
   Download,
+  Loader2,
   Play,
   Search,
   Trash2,
 } from "lucide-react";
-import { RecordedTake } from "../types";
+import { AudioOutputFormat, RecordedTake } from "../types";
 import {
   formatBytes,
   formatClockTime,
   formatTimecode,
-  triggerWavDownload,
 } from "../utils/audio";
 
 interface SessionHistoryProps {
   takes: RecordedTake[];
   activeTakeId: string | null;
+  encodingTakeId: string | null;
   onSelectTake: (take: RecordedTake) => void;
   onLoadIntoEditor: (take: RecordedTake) => void;
+  onDownloadTake: (take: RecordedTake, format: AudioOutputFormat) => void;
   onDeleteTake: (id: string) => void;
   onClearAll: () => void;
 }
@@ -26,8 +28,10 @@ interface SessionHistoryProps {
 export const SessionHistory: React.FC<SessionHistoryProps> = ({
   takes,
   activeTakeId,
+  encodingTakeId,
   onSelectTake,
   onLoadIntoEditor,
+  onDownloadTake,
   onDeleteTake,
   onClearAll,
 }) => {
@@ -62,7 +66,7 @@ export const SessionHistory: React.FC<SessionHistoryProps> = ({
           </h2>
           <p className="mt-0.5 text-xs text-[#6B7280]">
             Generated clips from this session ready for playback, comparison, or
-            WAV export.
+            WAV / MP3 export.
           </p>
         </div>
 
@@ -196,21 +200,30 @@ export const SessionHistory: React.FC<SessionHistoryProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => {
-                      const safeSlug = take.title
-                        .toLowerCase()
-                        .replace(/[^a-z0-9]+/g, "-")
-                        .replace(/(^-|-$)/g, "")
-                        .slice(0, 32);
-                      triggerWavDownload(
-                        take.audioUrl,
-                        `sonora-${safeSlug || "speech"}.wav`
-                      );
-                    }}
+                    onClick={() => onDownloadTake(take, "wav")}
                     aria-label="Download WAV"
-                    className="p-2 text-[#5A6270] hover:text-[#111418] rounded-md transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono font-medium border border-[#E2E5E9] hover:bg-[#F4F5F7] text-[#374151] rounded-md transition-colors whitespace-nowrap shrink-0"
                   >
-                    <Download className="w-4 h-4" aria-hidden="true" />
+                    <Download className="w-3 h-3" aria-hidden="true" />
+                    <span>WAV</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={encodingTakeId === take.id}
+                    onClick={() => onDownloadTake(take, "mp3")}
+                    aria-label="Download MP3"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono font-medium border border-[#E2E5E9] hover:bg-[#F4F5F7] text-[#374151] rounded-md transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                  >
+                    {encodingTakeId === take.id ? (
+                      <Loader2
+                        className="w-3 h-3 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Download className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    <span>MP3</span>
                   </button>
 
                   <button

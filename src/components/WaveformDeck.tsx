@@ -1,24 +1,25 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Download,
+  Loader2,
   Pause,
   Play,
   RotateCcw,
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { RecordedTake } from "../types";
-import {
-  formatBytes,
-  formatTimecode,
-  triggerWavDownload,
-} from "../utils/audio";
+import { AudioOutputFormat, RecordedTake } from "../types";
+import { formatBytes, formatTimecode } from "../utils/audio";
 
 interface WaveformDeckProps {
   take: RecordedTake | null;
   isGenerating: boolean;
   progress: { completed: number; total: number } | null;
   elapsedMs: number;
+  exportFormat: AudioOutputFormat;
+  onChangeExportFormat: (format: AudioOutputFormat) => void;
+  isEncodingMp3: boolean;
+  onDownloadTake: (take: RecordedTake, format: AudioOutputFormat) => void;
 }
 
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5];
@@ -28,6 +29,10 @@ export const WaveformDeck: React.FC<WaveformDeckProps> = ({
   isGenerating,
   progress,
   elapsedMs,
+  exportFormat,
+  onChangeExportFormat,
+  isEncodingMp3,
+  onDownloadTake,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const waveformRef = useRef<HTMLDivElement | null>(null);
@@ -195,25 +200,46 @@ export const WaveformDeck: React.FC<WaveformDeckProps> = ({
             ))}
           </div>
 
+          <div
+            className="flex items-center bg-[#F4F5F7] rounded-lg p-1"
+            role="group"
+            aria-label="Export audio format"
+          >
+            {(["wav", "mp3"] as const).map((fmt) => (
+              <button
+                key={fmt}
+                type="button"
+                onClick={() => onChangeExportFormat(fmt)}
+                className={`px-2.5 py-1.5 text-xs font-mono uppercase rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9381E]/40 ${
+                  exportFormat === fmt
+                    ? "bg-white text-[#111418] font-semibold shadow-xs"
+                    : "text-[#5A6270] hover:text-[#111418]"
+                }`}
+              >
+                {fmt}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
-            disabled={!take}
+            disabled={!take || isEncodingMp3}
             onClick={() => {
               if (!take) return;
-              const safeSlug = take.title
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, "-")
-                .replace(/(^-|-$)/g, "")
-                .slice(0, 32);
-              triggerWavDownload(
-                take.audioUrl,
-                `sonora-${safeSlug || "speech"}.wav`
-              );
+              onDownloadTake(take, exportFormat);
             }}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#111418] bg-[#F4F5F7] hover:bg-[#EAECEF] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9381E]/40"
           >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Download WAV</span>
+            {isEncodingMp3 ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            <span>
+              {isEncodingMp3
+                ? "Encoding MP3..."
+                : `Download ${exportFormat.toUpperCase()}`}
+            </span>
           </button>
         </div>
       </div>
@@ -326,12 +352,20 @@ export const WaveformDeck: React.FC<WaveformDeckProps> = ({
 
       <div className="mt-4 pt-3 border-t border-[#F1F3F5] flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B7280]">
         <div className="flex flex-wrap items-center gap-2">
-          <span>WAV · 24 kHz · 16-bit Mono</span>
+          <span>
+            {exportFormat === "mp3"
+              ? "MP3 · 24 kHz · 128 kbps Mono"
+              : "WAV · 24 kHz · 16-bit Mono"}
+          </span>
           {take && (
             <>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">
-                {formatBytes(take.byteSize)}
+                {exportFormat === "mp3"
+                  ? take.mp3ByteSize
+                    ? formatBytes(take.mp3ByteSize)
+                    : "Ready to encode"
+                  : formatBytes(take.byteSize)}
               </span>
               {take.styleSummary && (
                 <>

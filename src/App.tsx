@@ -13,6 +13,7 @@ import {
   VOICE_PROFILES,
 } from "./constants/studioPresets";
 import {
+  AudioOutputFormat,
   DialogueSpeaker,
   DialogueTurn,
   RecordedTake,
@@ -24,8 +25,11 @@ import {
   analyzeAudioBlob,
   base64ToBlob,
   base64ToUint8Array,
+  encodeAudioUrlToMp3Blob,
+  encodeWavBlobToMp3Blob,
   extractPcmFromWavOrL16,
   stitchPcmPartsToWavBlob,
+  triggerAudioDownload,
 } from "./utils/audio";
 import {
   countWords,
@@ -43,6 +47,7 @@ interface SavedDraft {
   language: string;
   style: string;
   model: TtsModel;
+  outputFormat: AudioOutputFormat;
 }
 
 function loadInitialDraft(): SavedDraft {
@@ -73,6 +78,7 @@ function loadInitialDraft(): SavedDraft {
           parsed.model === "gemini-3.8-flash-tts"
             ? "gemini-3.8-flash-tts"
             : "gemini-3.8-flash-lite-tts",
+        outputFormat: parsed.outputFormat === "mp3" ? "mp3" : "wav",
       };
     }
   } catch {
@@ -86,6 +92,7 @@ function loadInitialDraft(): SavedDraft {
     language: "fil-PH",
     style: SINGLE_SAMPLE_PROMPTS[0].style,
     model: "gemini-3.8-flash-lite-tts",
+    outputFormat: "wav",
   };
 }
 
@@ -98,6 +105,9 @@ export default function App() {
   const [language, setLanguage] = useState<string>(initialDraft.language);
   const [style, setStyle] = useState<string>(initialDraft.style);
   const [model, setModel] = useState<TtsModel>(initialDraft.model);
+  const [outputFormat, setOutputFormat] = useState<AudioOutputFormat>(
+    initialDraft.outputFormat
+  );
 
   const [speakers, setSpeakers] = useState<DialogueSpeaker[]>(
     DEFAULT_DIALOGUE_SPEAKERS
@@ -106,6 +116,7 @@ export default function App() {
 
   const [takes, setTakes] = useState<RecordedTake[]>([]);
   const [activeTakeId, setActiveTakeId] = useState<string | null>(null);
+  const [encodingTakeId, setEncodingTakeId] = useState<string | null>(null);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationProgress, setGenerationProgress] = useState<{
@@ -134,12 +145,13 @@ export default function App() {
         language,
         style,
         model,
+        outputFormat,
       };
       localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage write errors
     }
-  }, [mode, text, voice, language, style, model]);
+  }, [mode, text, voice, language, style, model, outputFormat]);
 
   useEffect(() => {
     if (!isGenerating) {
@@ -383,6 +395,15 @@ export default function App() {
           ? `${selectedProfile.pinoyAlias} (${selectedProfile.name})`
           : voice;
 
+        let mp3Url: string | undefined;
+        let mp3ByteSize: number | undefined;
+        if (outputFormat === "mp3") {
+          const mp3Blob = await encodeWavBlobToMp3Blob(finalBlob, 24000, 128);
+          mp3Url = URL.createObjectURL(mp3Blob);
+          createdUrlsRef.current.push(mp3Url);
+          mp3ByteSize = mp3Blob.size;
+        }
+
         const newTake: RecordedTake = {
           id: `take-${Date.now()}`,
           createdAt: Date.now(),
@@ -393,9 +414,12 @@ export default function App() {
           language,
           model,
           styleSummary: style.trim(),
+          preferredFormat: outputFormat,
           audioUrl,
           mimeType: "audio/wav",
           byteSize: finalBlob.size,
+          mp3Url,
+          mp3ByteSize,
           duration,
           peaks,
           snapshot: {
@@ -522,6 +546,15 @@ export default function App() {
           .map((s) => `${s.speaker} (${s.voice})`)
           .join(", ");
 
+        let mp3Url: string | undefined;
+        let mp3ByteSize: number | undefined;
+        if (outputFormat === "mp3") {
+          const mp3Blob = await encodeWavBlobToMp3Blob(finalBlob, 24000, 128);
+          mp3Url = URL.createObjectURL(mp3Blob);
+          createdUrlsRef.current.push(mp3Url);
+          mp3ByteSize = mp3Blob.size;
+        }
+
         const newTake: RecordedTake = {
           id: `take-${Date.now()}`,
           createdAt: Date.now(),
@@ -532,9 +565,12 @@ export default function App() {
           language: "Filipino · Multi-speaker",
           model: "gemini-3.8-flash-tts",
           styleSummary: `${activeTurns.length} lines`,
+          preferredFormat: outputFormat,
           audioUrl,
           mimeType: "audio/wav",
           byteSize: finalBlob.size,
+          mp3Url,
+          mp3ByteSize,
           duration,
           peaks,
           snapshot: {
@@ -913,6 +949,8 @@ export default function App() {
               onChangeLanguage={setLanguage}
               model={model}
               onChangeModel={setModel}
+              outputFormat={outputFormat}
+              onChangeOutputFormat={setOutputFormat}
               previewingVoice={previewingVoice}
               playingPreviewVoice={playingPreviewVoice}
               onPreviewVoice={handlePreviewVoice}
@@ -931,18 +969,115 @@ export default function App() {
           isGenerating={isGenerating}
           progress={generationProgress}
           elapsedMs={elapsedMs}
+          exportFormat={outputFormat}
+          onChangeExportFormat={setOutputFormat}
+          isEncodingMp3={activeTake ? encodingTakeId === activeTake.id : false}
+          onDownloadTake={async (take, format) => {
+            const safeSlug = take.title
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/(^-|-$)/g, "")
+              .slice(0, 32);
+            const baseName = `sonora-${safeSlug || "speech"}`;
+
+            if (format === "wav") {
+              triggerAudioDownload(take.audioUrl, `${baseName}.wav`);
+              return;
+            }
+
+            if (take.mp3Url) {
+              triggerAudioDownload(take.mp3Url, `${baseName}.mp3`);
+              return;
+            }
+
+            setEncodingTakeId(take.id);
+            try {
+              const mp3Blob = await encodeAudioUrlToMp3Blob(
+                take.audioUrl,
+                24000,
+                128
+              );
+              const mp3Url = URL.createObjectURL(mp3Blob);
+              createdUrlsRef.current.push(mp3Url);
+              setTakes((prev) =>
+                prev.map((item) =>
+                  item.id === take.id
+                    ? { ...item, mp3Url, mp3ByteSize: mp3Blob.size }
+                    : item
+                )
+              );
+              triggerAudioDownload(mp3Url, `${baseName}.mp3`);
+            } catch (err) {
+              setErrorMessage(
+                err instanceof Error
+                  ? err.message
+                  : "Failed to encode MP3 file."
+              );
+            } finally {
+              setEncodingTakeId(null);
+            }
+          }}
         />
 
         <SessionHistory
           takes={takes}
           activeTakeId={activeTakeId}
+          encodingTakeId={encodingTakeId}
           onSelectTake={(take) => setActiveTakeId(take.id)}
           onLoadIntoEditor={handleLoadIntoEditor}
+          onDownloadTake={async (take, format) => {
+            const safeSlug = take.title
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/(^-|-$)/g, "")
+              .slice(0, 32);
+            const baseName = `sonora-${safeSlug || "speech"}`;
+
+            if (format === "wav") {
+              triggerAudioDownload(take.audioUrl, `${baseName}.wav`);
+              return;
+            }
+
+            if (take.mp3Url) {
+              triggerAudioDownload(take.mp3Url, `${baseName}.mp3`);
+              return;
+            }
+
+            setEncodingTakeId(take.id);
+            try {
+              const mp3Blob = await encodeAudioUrlToMp3Blob(
+                take.audioUrl,
+                24000,
+                128
+              );
+              const mp3Url = URL.createObjectURL(mp3Blob);
+              createdUrlsRef.current.push(mp3Url);
+              setTakes((prev) =>
+                prev.map((item) =>
+                  item.id === take.id
+                    ? { ...item, mp3Url, mp3ByteSize: mp3Blob.size }
+                    : item
+                )
+              );
+              triggerAudioDownload(mp3Url, `${baseName}.mp3`);
+            } catch (err) {
+              setErrorMessage(
+                err instanceof Error
+                  ? err.message
+                  : "Failed to encode MP3 file."
+              );
+            } finally {
+              setEncodingTakeId(null);
+            }
+          }}
           onDeleteTake={(id) => {
             setTakes((prev) => {
               const target = prev.find((t) => t.id === id);
               if (target) {
                 URL.revokeObjectURL(target.audioUrl);
+                if (target.mp3Url) {
+                  URL.revokeObjectURL(target.mp3Url);
+                }
               }
               return prev.filter((t) => t.id !== id);
             });
@@ -951,7 +1086,12 @@ export default function App() {
             }
           }}
           onClearAll={() => {
-            takes.forEach((t) => URL.revokeObjectURL(t.audioUrl));
+            takes.forEach((t) => {
+              URL.revokeObjectURL(t.audioUrl);
+              if (t.mp3Url) {
+                URL.revokeObjectURL(t.mp3Url);
+              }
+            });
             setTakes([]);
             setActiveTakeId(null);
           }}
